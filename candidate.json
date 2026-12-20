@@ -1,0 +1,120 @@
+{
+  "problem": "PC-001855",
+  "problem_number": 1855,
+  "title": "Exact COM-drift, t_w=0 harmonic mismatch, single-level trap no-rejuvenation, and two-scale separation bounds for thermal rejuvenation and memory in aging structural glasses (audited 768-trajectory partial result)",
+  "claim_type": "partial_result",
+  "which_open_part": "Derives four certified analytical results constraining the detection and mechanism of thermal rejuvenation and memory: (1) exact orthogonal MSD decomposition, 1-step variance bound, continuum Langevin law D_CM = mu*T/N, exact Fubini sphere-average factorization E_CM[F_s^raw(k,t)] = exp(-k^2 D_CM t) F_s^rel(k,t), window bound, and global sinc negativity minimum [-0.217234, -0.217233] with asymptotic negative-sign probability 1/2; (2) exact zero-free-parameter OU initial-temperature mismatch bounds R_ret in (0, (T1-T2)/(2T1)) and sgn(R_cool) = sgn(T_prep - T1), |R_cool| < |T_prep - T1|/(T_prep + T2), plus the polydisperse Jensen inequality F_s(sqrt(alpha)*k) >= F_s(k)^alpha; (3) exact single-crossing Duhamel proof of strict no-rejuvenation (Gamma_cyc < Gamma_fresh, F_cyc <= F_fresh, C_cyc > C_fresh, <E>_cyc > <E>_fresh) and unconditional TV memory-by-freezing bound in single-level Bouchaud trap models for every non-degenerate rho on [0, inf); and (4) exact Arrhenius timescale-separation bounds, single-wavevector F_s(k) resolution window for ell_2/ell_1, and scalar domain-growth obstruction (RFOT mosaic / FLD phenomenology). Audits 6 completed ensembles (768 trajectories, 512 unique seeds) of the 3D NBC 2017 n=12 soft-sphere model, showing that raw long-time F_s decay is O(1/N) COM drift, short-time protocol gaps follow the t_w=0 harmonic mismatch, the two extended runs probe harmonically frozen basins, and the two quenched short runs show cumulative energy aging without rejuvenation. Does NOT resolve the full open experimental classification of molecular and colloidal glasses.",
+  "main_results": {
+    "continuum_polydispersity_delta": "[0.229299, 0.229300]",
+    "sigma_bounds_exact": "[29/40, 29/18] = [0.725, 1.611112]",
+    "max_rc2_exact": "21025/5184 in [4.055748, 4.055749] (< 6 < 25/4)",
+    "ND0_free_exact": "6e-4 sweeps^-1",
+    "t_max_eta0.05_ND2e-4": {
+      "k7_N125": "[654.251, 654.252]",
+      "k7_N216": "[1130.546, 1130.547]",
+      "k14_N125": "[163.562, 163.563]",
+      "k14_N216": "[282.636, 282.637]"
+    },
+    "sinc_global_minimum": {
+      "x_star": "[4.493409, 4.493410]",
+      "value": "[-0.217234, -0.217233]",
+      "asymptotic_neg_prob": "1/2 (chi_3 s=80 MC: 0.49886)"
+    },
+    "R_ret_harmonic_upper_bounds": {
+      "0.045": "[0.235294, 0.235295]",
+      "0.055": "[0.176470, 0.176471]",
+      "0.065": "[0.117647, 0.117648]",
+      "0.075": "[0.058823, 0.058824]"
+    },
+    "R_cool_harmonic_bounds_Tprep065": {
+      "0.045": "[-0.181819, -0.181818]",
+      "0.055": "[-0.166667, -0.166666]",
+      "0.065": "[-0.153847, -0.153846]",
+      "0.075": "[-0.142858, -0.142857]"
+    },
+    "R_cool_harmonic_bounds_Tprep140": {
+      "0.045": "[0.297297, 0.297298]",
+      "0.055": "[0.282051, 0.282052]",
+      "0.065": "[0.268292, 0.268293]",
+      "0.075": "[0.255813, 0.255814]"
+    },
+    "trap_model_no_rejuvenation": "Proved unconditionally for every non-degenerate rho on [0, inf), T1, T2 > 0, t1 > 0, t2 >= 0, tau > 0; checked on 300 random trap models (max dGamma = 1e-15, min dCDF = -2.1e-14)",
+    "two_scale_thresholds": {
+      "T2_over_T1_L20_S1e4_ub": "[0.684689, 0.684690]",
+      "T2_over_T1_L15_S1e6_ub": "[0.520552, 0.520553]",
+      "ell2_over_ell1_eps005_eta010": "[0.149252, 0.149253]",
+      "dFs7_ell2_003": "[0.007323, 0.007324]",
+      "dFs14_ell2_003": "[0.028972, 0.028973]",
+      "SB2019_rej_T2_over_T1": "[0.014164, 0.014165]",
+      "SB2019_norej_T2_over_T1": "[0.283286, 0.283287]",
+      "PC1855_T2_over_T1_range": "[0.529411, 0.882353]"
+    },
+    "audited_dataset_findings": {
+      "total_trajectories": 768,
+      "unique_seeds": 512,
+      "ext_prep0_s125_s216": "2.050 [1.542, 2.767] (theory 1.728)",
+      "ext_prep1_s125_s216": "1.997 [1.519, 2.722] (theory 1.728)",
+      "mean_com_ratio_8_T2": 1.7652,
+      "ext_k14_k7_ratios": {
+        "ext_prep0_N125": "4.007 [3.751, 4.314]",
+        "ext_prep0_N216": "4.020 [3.871, 4.179]",
+        "ext_prep1_N125": "4.109 [3.833, 4.477]",
+        "ext_prep1_N216": "3.879 [3.735, 4.030]"
+      },
+      "diag_com_drift_fraction_t25268": {
+        "N125": "0.9652 (Fs7_raw=-0.1471 vs Fs7_rel=+0.8516)",
+        "N216": "0.9513 (Fs7_raw=-0.1794 vs Fs7_rel=+0.8398)"
+      },
+      "harmonic_CV_frozen_extended": {
+        "ext_prep0": "1.4431 (E_IS=0.19440, max|resid|=0.00061)",
+        "ext_prep1": "1.4306 (E_IS=0.21016, max|resid|=0.00156)"
+      },
+      "orig_prep3_cumulative_aging_dE_diff": "+0.01455 +/- 0.00131 (z=+11.09, no rejuvenation)"
+    }
+  },
+  "honest_limits": [
+    "Does not establish the full experimental preparation and temperature-step phase diagram for simultaneous rejuvenation and memory in molecular or colloidal glasses.",
+    "Audited dataset uses the NBC 2017 n=12, epsilon=0.2, rho=1.0 model (T_MCT=0.104, no sharp 3D Gardner transition) and T2/T1 in [0.529, 0.882], rather than the WCA near-jamming marginal regime (T2/T1 = 0.01416) of Scalliet and Berthier (2019).",
+    "Extended runs (235,348 sweeps/stage) re-used seeds from T_prep=0.065 and 0.090 (harmonically frozen basins, with T_prep=0.065 heated to T1=0.085), leaving the two quenched aging ensembles (T_prep=0.115, 0.140) at 25,268 sweeps/stage.",
+    "Raw configurations, structure factors, displacement PDFs, susceptibilities chi(t_w, omega), and four-point correlations are not stored by the solver, so subtle micro-crystallization cannot be ruled out beyond the 0-outlier E_ref check.",
+    "Theorem 3 compares against a fresh quench from T0=infinity; Theorem 4(3) is a scalar single-length reduction of RFOT mosaic / FLD coarsening."
+  ],
+  "verification": {
+    "script": "verify.sh",
+    "output": "check_output.txt",
+    "precision": "python-flint arb 80 decimal digits with outward Decimal ROUND_FLOOR/ROUND_CEILING and exact Fraction rational identities",
+    "data_archive": "audited_data.json.gz",
+    "data_gz_sha256": "b56c42ccf040e12201f6777c7f059f206452ccce449fe382e3a0b8e0ce5f384c",
+    "tamper_tests_passed": 6
+  },
+  "references": [
+    "https://arxiv.org/abs/1011.2578",
+    "https://doi.org/10.1103/RevModPhys.83.587",
+    "https://arxiv.org/abs/1902.08082",
+    "https://doi.org/10.1103/PhysRevLett.122.255502",
+    "https://arxiv.org/abs/1704.08864",
+    "https://doi.org/10.1103/PhysRevX.7.021039",
+    "https://arxiv.org/abs/1706.04112",
+    "https://doi.org/10.1103/PhysRevLett.119.205501",
+    "https://arxiv.org/abs/1810.01213",
+    "https://doi.org/10.1103/PhysRevE.99.012107",
+    "https://arxiv.org/abs/2610.39405",
+    "https://doi.org/10.1103/PhysRevB.57.5154",
+    "https://doi.org/10.1051/jp1:1992238",
+    "https://doi.org/10.1051/jp1:1995127",
+    "https://doi.org/10.1103/PhysRevB.65.024439",
+    "https://doi.org/10.1063/1.1771633",
+    "https://doi.org/10.1088/0953-8984/17/50/R01",
+    "https://doi.org/10.1103/PhysRevB.66.054404"
+  ],
+  "files": [
+    "README.md",
+    "proof.md",
+    "verify.py",
+    "verify.sh",
+    "check_output.txt",
+    "log.md",
+    "candidate.json",
+    "audited_data.json.gz"
+  ]
+}

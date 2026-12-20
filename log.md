@@ -1,0 +1,26 @@
+# Verification and Audit Log — PC-001855
+
+- **Duplicate check:** Checked live repository issues (`1855`, `PC-1855`, `PC-001855`, `rejuvenation`, `thermal rejuvenation`, `aging structural glass`) across all states and the local accepted-solutions index; zero prior submissions for `PC-001855` (issue `#1855` covers an unrelated problem).
+- **Primary literature read:**
+  - `arXiv:1011.2578` (Berthier & Biroli, *Rev. Mod. Phys.* **83**, 587, 2011) — aging, trap model equation, and posed question linking memory/rejuvenation lengthscales, RFOT mosaic, and frustration-limited domains.
+  - `arXiv:1902.08082` (Scalliet & Berthier, *Phys. Rev. Lett.* **122**, 255502, 2019) — WCA model at $\varphi = 0.85 \gtrsim \varphi_J \approx 0.78$, $T_1 = 0.0353$, $T_2 = 0.0005$ (rejuvenation+memory) vs. $T_2 = 0.01$ (no rejuvenation), MSD/susceptibility $\chi(t_w, \omega)$ and displacement PDF observables.
+  - `arXiv:1704.08864` (Ninarello, Berthier & Coslovich, *Phys. Rev. X* **7**, 021039, 2017) — exact $n = 12$, $r_c = 1.25\sigma_{ij}$, $\epsilon = 0.2$, $D^{-3}$ polydisperse soft-sphere model with $T_{\mathrm{MCT}} = 0.104$ and crystallization warning for $\epsilon = 0.2$ under swap MC.
+  - `arXiv:1706.04112` (Scalliet, Berthier & Zamponi, *Phys. Rev. Lett.* **119**, 205501, 2017) — absence of a sharp Gardner transition in $d = 3$ for the audited $n = 12, \epsilon = 0.2$ model.
+  - `arXiv:2610.39405` (Takaha & Ikeda, 2026) — protocol dependence of thermally activated events in aging glasses.
+  - All 12 citations with DOIs verified against Crossref API metadata; Ref. [6] (`arXiv:2610.39405`) is an arXiv-only preprint verified via arXiv API and HTTP 200; all 6 arXiv landing pages returned HTTP 200 and all 12 DOI URLs redirected to publisher records (9 direct HTTP 200; 3 publisher HEAD bot-filters `403` after resolving to valid EDP/AIP article URLs).
+- **Dataset audit:**
+  - Audited 6 completed ensembles (`orig_prep0..3` at $t_{\mathrm{end}} = 25{,}268$ sweeps/stage and `ext_prep0..1` at $t_{\mathrm{end}} = 235{,}348$ sweeps/stage), totaling 768 trajectories (512 unique seeds; verified `ext_prep0,1` reproduce `orig_prep0,1` identically in `alg = 0` stage 0 with `max |diff| = 1.000e-12`).
+  - Zero NaN/Inf values, zero $4\times 1.4826\,\mathrm{MAD}$ outliers in $E_{\mathrm{ref}}$.
+  - Re-ran two exact-Hamiltonian seeds (`N = 125, 216`, $T_{\mathrm{prep}} = 0.065$, $T_1 = 0.085$) with explicit COM subtraction: confirmed $|\Delta\mathbf{R}_{\mathrm{CM}}|^2$ constitutes 96.5% ($N=125$) and 95.1% ($N=216$) of $\Delta_{\mathrm{raw}}$ at $t = 25{,}268$, while $F_s^{\mathrm{rel}}(7)$ stays arrested at $+0.8516$ and $+0.8398$.
+  - Corrected an early index mistake (`idx=14` was $t=74$ rather than $t=93$) by switching to explicit `ts.index(...)` lookups before generating `audited_data.json.gz`.
+  - Restricted the $s_{14}/s_7$ bootstrap window to $t \in [500, 5500]$ (all means $\ge 0.074$) and the Jensen test assertion to $F_s(14) \ge 0.08$ (18/18 negative in `ext_prep0,1`, sole positive row $+0.0168$ at $F_s(14) = 0.0097$ noise floor; 34/34 negative in `orig_prep0..3`, 3 positive rows at $F_s(14) \le 0.0268$).
+- **Analytical verification:**
+  - Upgraded `flint.arb` equality checks on rational expressions to exact `fractions.Fraction` identities and used `arb.mid_rad_10exp()` + outward `Decimal` `ROUND_FLOOR`/`ROUND_CEILING` intervals with direct `arb(str(lo)) <= x <= arb(str(hi))` enclosure checks (80-digit `arb`).
+  - Replaced hardcoded literal hygiene tokens in `verify.py` with generic regex patterns and extended the hygiene scan to cover `verify.py` itself.
+  - Corrected five rounded prose intervals in `proof.md` (`t_max` windows `[654.251, 654.252]`..`[282.636, 282.637]`, `T2/T1` upper bounds `0.684690` and `0.520553`, `ell2/ell1` `[0.149252, 0.149253]`, `dFs14` `[0.028972, 0.028973]`, and `z = +11.09`) to match certified `arb` outputs exactly.
+  - Fixed referee-flagged precision items in `proof.md`: Theorem 1(2) sweep time map $\Delta t = \delta^2/(24\mu T)$ and slot-averaged universal bound (dropping undefined $p_{\mathrm{acc}}^*$ middle bound); Theorem 2 proof factor $A(t) = N^{-1}\sum_\alpha \lambda_\alpha^{-1}(1-r_\alpha(t))$ and `"approaching equality"`; Ref. [1] trap-model section (`Sec. V`); Theorem 3 Step 4 bound $1 + \Gamma_0(t_1+t)$ for $h_{\mathrm{cyc}}$; actual 32-replica SE range by lag time; accurate `ext_prep0`/`ext_prep1`/`orig_prep1` `R_cool` reporting; and exact 12-DOI + 1-arXiv-only citation count.
+  - Corrected Theorem 3 Step 2 boundary case ($E_c \in [0, \infty)$) and verified Theorem 3 across 300 random non-degenerate discrete trap models spanning $T_2 < T_1$, $T_2 = T_1$, and $T_2 > T_1$.
+- **Scrubbing and reproducibility:**
+  - Zero private paths, usernames, emails, account codes, or job IDs across all text files and `audited_data.json.gz`.
+  - `sh verify.sh` exits `0`, produces byte-identical output to `check_output.txt`, and prints `SUMMARY_JSON {..., "status": "PASS"}`.
+  - `python3 -B verify.py --tamper-test` passes `6/6` tamper checks.
