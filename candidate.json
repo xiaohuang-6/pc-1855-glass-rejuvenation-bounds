@@ -3,7 +3,7 @@
   "problem_number": 1855,
   "title": "Exact COM-drift, t_w=0 harmonic mismatch, single-level trap no-rejuvenation, and two-scale separation bounds for thermal rejuvenation and memory in aging structural glasses (audited 768-trajectory partial result)",
   "claim_type": "partial_result",
-  "which_open_part": "Derives four certified analytical results constraining the detection and mechanism of thermal rejuvenation and memory: (1) exact orthogonal MSD decomposition, 1-step variance bound, continuum Langevin law D_CM = mu*T/N, exact Fubini sphere-average factorization E_CM[F_s^raw(k,t)] = exp(-k^2 D_CM t) F_s^rel(k,t), window bound, and global sinc negativity minimum [-0.217234, -0.217233] with asymptotic negative-sign probability 1/2; (2) exact zero-free-parameter OU initial-temperature mismatch bounds R_ret in (0, (T1-T2)/(2T1)) and sgn(R_cool) = sgn(T_prep - T1), |R_cool| < |T_prep - T1|/(T_prep + T2), plus the polydisperse Jensen inequality F_s(sqrt(alpha)*k) >= F_s(k)^alpha; (3) exact single-crossing Duhamel proof of strict no-rejuvenation (Gamma_cyc < Gamma_fresh, F_cyc <= F_fresh, C_cyc > C_fresh, <E>_cyc > <E>_fresh) and unconditional TV memory-by-freezing bound in single-level Bouchaud trap models for every non-degenerate rho on [0, inf); and (4) exact Arrhenius timescale-separation bounds, single-wavevector F_s(k) resolution window for ell_2/ell_1, and scalar domain-growth obstruction (RFOT mosaic / FLD phenomenology). Audits 6 completed ensembles (768 trajectories, 512 unique seeds) of the 3D NBC 2017 n=12 soft-sphere model, showing that raw long-time F_s decay is O(1/N) COM drift, short-time protocol gaps follow the t_w=0 harmonic mismatch, the two extended runs probe harmonically frozen basins, and the two quenched short runs show cumulative energy aging without rejuvenation. Does NOT resolve the full open experimental classification of molecular and colloidal glasses.",
+  "which_open_part": "Derives four certified analytical results constraining the detection and mechanism of thermal rejuvenation and memory: (1) exact orthogonal MSD decomposition, 1-step variance bound, continuum Langevin law D_CM = mu*T/N, exact Fubini sphere-average factorization E_CM[F_s^raw(k,t)] = exp(-k^2 D_CM t) F_s^rel(k,t), window bound, and global sinc negativity minimum [-0.217234, -0.217233] with asymptotic negative-sign probability 1/2; (2) exact zero-free-parameter OU initial-temperature mismatch bounds R_ret in (0, (T1-T2)/(2T1)) and sgn(R_cool) = sgn(T_prep - T1), |R_cool| < |T_prep - T1|/(T_prep + T2), plus the polydisperse Jensen inequality F_s(sqrt(alpha)*k) >= F_s(k)^alpha; (3) exact single-crossing Duhamel proof of strict no-rejuvenation in the four stipulated observables {Gamma, F, C, <E>} against the T0=infinity fresh-quench law (under uniform re-entry and Arrhenius rates) and unconditional TV memory-by-freezing bound ||P_cyc,t2 - P_{T1,t1}||_TV <= 1 - exp(-Gamma_cyc(0)*t2) <= Gamma_cyc(0)*t2 (freezing holds when Gamma_cyc(0)*t2 << 1; exponential suppression requires additional barrier-cutoff or low-barrier-depletion assumptions) in single-level Bouchaud trap models for every non-degenerate rho on [0, inf); and (4) exact Arrhenius timescale-separation bounds, single-wavevector F_s(k) resolution window for ell_2/ell_1, and scalar domain-growth obstruction (RFOT mosaic / FLD phenomenology). Audits 6 completed ensembles (768 trajectories, 512 unique seeds) of the 3D NBC 2017 n=12 soft-sphere model directly from the archived lossless per-replica time series (data/raw/*.json.xz, with sim/solve.cpp and sim/diag_com.cpp): ensemble fits for ext_prep0,1 and orig_prep0 are consistent with O(1/N) COM drift (direct COM subtraction is limited to two single-seed diagnostic runs), short-time protocol gaps are consistent with the t_w=0 harmonic mismatch, prep0,1 energy fits are consistent with near-harmonic motion (amorphous phase unverified), and orig_prep2,3 show cumulative energy aging with no rejuvenation observed in the measured observables (E(t) and raw t_w=0 F_s^raw at k=7,14; no matched waiting-time aging data). Does NOT resolve the full open experimental classification of molecular and colloidal glasses.",
   "main_results": {
     "continuum_polydispersity_delta": "[0.229299, 0.229300]",
     "sigma_bounds_exact": "[29/40, 29/18] = [0.725, 1.611112]",
@@ -38,7 +38,7 @@
       "0.065": "[0.268292, 0.268293]",
       "0.075": "[0.255813, 0.255814]"
     },
-    "trap_model_no_rejuvenation": "Proved unconditionally for every non-degenerate rho on [0, inf), T1, T2 > 0, t1 > 0, t2 >= 0, tau > 0; checked on 300 random trap models (max dGamma = 1e-15, min dCDF = -2.1e-14)",
+    "trap_model_no_rejuvenation": "Proved for the four stipulated observables {Gamma, F, C, <E>} against the T0=infinity fresh-quench law (every non-degenerate rho on [0, inf), T1, T2 > 0, t1 > 0, t2 >= 0, tau > 0); TV freezing holds when Gamma_cyc(0)*t2 << 1, with exponential suppression requiring extra barrier-cutoff/depletion assumptions; checked on 300 random trap models (max dGamma = 1e-15, min dCDF = -2.1e-14)",
     "two_scale_thresholds": {
       "T2_over_T1_L20_S1e4_ub": "[0.684689, 0.684690]",
       "T2_over_T1_L15_S1e6_ub": "[0.520552, 0.520553]",
@@ -52,6 +52,10 @@
     "audited_dataset_findings": {
       "total_trajectories": 768,
       "unique_seeds": 512,
+      "orig_prep0_s125_s216": "2.025 [1.561, 2.686] (theory 1.728)",
+      "orig_prep1_s125_s216": "1.907 [1.487, 2.473] (theory 1.728)",
+      "orig_prep2_s125_s216": "1.591 [1.284, 2.006] (k14/k7 N216: 3.484 [3.345, 3.644])",
+      "orig_prep3_s125_s216": "1.436 [1.178, 1.787] (k14/k7 N216: 3.198 [3.055, 3.371])",
       "ext_prep0_s125_s216": "2.050 [1.542, 2.767] (theory 1.728)",
       "ext_prep1_s125_s216": "1.997 [1.519, 2.722] (theory 1.728)",
       "mean_com_ratio_8_T2": 1.7652,
@@ -65,19 +69,19 @@
         "N125": "0.9652 (Fs7_raw=-0.1471 vs Fs7_rel=+0.8516)",
         "N216": "0.9513 (Fs7_raw=-0.1794 vs Fs7_rel=+0.8398)"
       },
-      "harmonic_CV_frozen_extended": {
-        "ext_prep0": "1.4431 (E_IS=0.19440, max|resid|=0.00061)",
-        "ext_prep1": "1.4306 (E_IS=0.21016, max|resid|=0.00156)"
+      "harmonic_fit_extended_near_harmonic": {
+        "ext_prep0": "1.4431 (E_IS_fit=0.19440, max|resid|=0.00061)",
+        "ext_prep1": "1.4306 (E_IS_fit=0.21016, max|resid|=0.00156)"
       },
-      "orig_prep3_cumulative_aging_dE_diff": "+0.01455 +/- 0.00131 (z=+11.09, no rejuvenation)"
+      "orig_prep3_cumulative_aging_E_diff": "+0.01455 +/- 0.00131 (z=+11.09, no rejuvenation observed in E(t) or raw t_w=0 F_s^raw)"
     }
   },
   "honest_limits": [
     "Does not establish the full experimental preparation and temperature-step phase diagram for simultaneous rejuvenation and memory in molecular or colloidal glasses.",
     "Audited dataset uses the NBC 2017 n=12, epsilon=0.2, rho=1.0 model (T_MCT=0.104, no sharp 3D Gardner transition) and T2/T1 in [0.529, 0.882], rather than the WCA near-jamming marginal regime (T2/T1 = 0.01416) of Scalliet and Berthier (2019).",
-    "Extended runs (235,348 sweeps/stage) re-used seeds from T_prep=0.065 and 0.090 (harmonically frozen basins, with T_prep=0.065 heated to T1=0.085), leaving the two quenched aging ensembles (T_prep=0.115, 0.140) at 25,268 sweeps/stage.",
-    "Raw configurations, structure factors, displacement PDFs, susceptibilities chi(t_w, omega), and four-point correlations are not stored by the solver, so subtle micro-crystallization cannot be ruled out beyond the 0-outlier E_ref check.",
-    "Theorem 3 compares against a fresh quench from T0=infinity; Theorem 4(3) is a scalar single-length reduction of RFOT mosaic / FLD coarsening."
+    "Extended runs (235,348 sweeps/stage) re-used seeds from T_prep=0.065 and 0.090 (energy fits consistent with near-harmonic motion, with T_prep=0.065 heated to T1=0.085), leaving the two quenched aging ensembles (T_prep=0.115, 0.140) at 25,268 sweeps/stage.",
+    "Ensemble fits are consistent with COM-drift domination and near-harmonic motion; direct COM subtraction is limited to two single-seed diagnostic runs (N=125,216, T_prep=0.065, T1=0.085, t<=25,268). Raw configurations, structure factors S(q), g(r), bond-orientational order parameters, inherent-structure energies, displacement PDFs, susceptibilities chi(t_w, omega), four-point correlations, and matched waiting-time aging curves are not stored by the solver, so the amorphous phase is unverified and the empirical no-rejuvenation observation is limited strictly to E(t) and raw t_w=0 F_s^raw(k,t) at k=7,14.",
+    "Theorem 3 applies only to {Gamma, F, C, <E>} against a fresh quench from T0=infinity under uniform re-entry and Arrhenius rates; freezing follows when Gamma_cyc(0)*t2 << 1, and exponential suppression requires extra barrier-cutoff or low-barrier-depletion assumptions. Theorem 4(3) is a scalar single-length reduction of RFOT mosaic / FLD coarsening."
   ],
   "verification": {
     "script": "verify.sh",
@@ -85,7 +89,16 @@
     "precision": "python-flint arb 80 decimal digits with outward Decimal ROUND_FLOOR/ROUND_CEILING and exact Fraction rational identities",
     "data_archive": "audited_data.json.gz",
     "data_gz_sha256": "b56c42ccf040e12201f6777c7f059f206452ccce449fe382e3a0b8e0ce5f384c",
-    "tamper_tests_passed": 6
+    "raw_per_replica_dir": "data/raw",
+    "raw_files_sha256": {
+      "orig_prep0": "8bd0576649f533402a3ee2fc2510b332eca0a2bb4edf4e2d7f0a7e716736d2ae",
+      "orig_prep1": "274f15fddde08bacfdc83a8f0367136d1f0ccf149f6ff235592ff62a3dbbf8d5",
+      "orig_prep2": "df9883d9e7c23fc6ae57930d841ad842494538a1c9ff50c74becc2adf8cceed6",
+      "orig_prep3": "60f8583ae617f852dbdc3fc03c8a75ebb9606a871f6061faa940a1cb43f84172",
+      "ext_prep0": "1b6f841d7cbdf8476d4a294a05c3631f2060075b95d5483e54847f0eea99852a",
+      "ext_prep1": "f482d19f198d556512278afacdb043e95867fee876e07d65089d85c6462f5aa8"
+    },
+    "tamper_tests_passed": 7
   },
   "references": [
     "https://arxiv.org/abs/1011.2578",
@@ -115,6 +128,15 @@
     "check_output.txt",
     "log.md",
     "candidate.json",
-    "audited_data.json.gz"
+    "audited_data.json.gz",
+    "data/raw/results_0.json.xz",
+    "data/raw/results_1.json.xz",
+    "data/raw/results_2.json.xz",
+    "data/raw/results_3.json.xz",
+    "data/raw/results_240k_s0.json.xz",
+    "data/raw/results_240k_s1.json.xz",
+    "sim/README.md",
+    "sim/solve.cpp",
+    "sim/diag_com.cpp"
   ]
 }

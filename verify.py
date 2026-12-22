@@ -7,9 +7,11 @@ import copy
 import gzip
 import hashlib
 import json
+import lzma
 import math
 import re
 import sys
+from collections import Counter
 from decimal import Decimal, ROUND_CEILING, ROUND_FLOOR, getcontext
 from fractions import Fraction
 from pathlib import Path
@@ -23,6 +25,15 @@ flint.ctx.dps = 80
 
 HERE = Path(__file__).resolve().parent
 DATA_PATH = HERE / "audited_data.json.gz"
+RAW_DIR = HERE / "data" / "raw"
+RAW_FILES = {
+    "orig_prep0": "results_0.json.xz",
+    "orig_prep1": "results_1.json.xz",
+    "orig_prep2": "results_2.json.xz",
+    "orig_prep3": "results_3.json.xz",
+    "ext_prep0": "results_240k_s0.json.xz",
+    "ext_prep1": "results_240k_s1.json.xz",
+}
 
 
 def arb_bounds_dec(x: flint.arb, digits: int = 6) -> tuple[Decimal, Decimal]:
@@ -286,6 +297,45 @@ def check_theorem3() -> dict:
     assert min_dC > -1e-11, min_dC
     assert min_dE > -1e-11, min_dE
     assert max_tv_excess < 1e-11, max_tv_excess
+
+    # Check tail-split bound Gamma_cyc(0) <= Gamma_0 * (P_{T1,t1}([0, E_*)) + exp(-E_*/T2))
+    # and TV-Lipschitz bound for bounded return-stage observables Gamma_1, C_{T1}
+    max_split_excess = -1e9
+    max_lip_excess = -1e9
+    for trial in range(50):
+        M = int(rng.integers(3, 8))
+        E = np.sort(rng.uniform(0.0, 8.0, M))
+        rho = rng.dirichlet(np.full(M, 0.5))
+        T1 = float(rng.uniform(0.3, 3.0))
+        T2 = float(rng.uniform(0.05, 1.5))
+        lam1 = np.exp(-E / T1)
+        lam2 = np.exp(-E / T2)
+        Q1 = np.outer(rho, lam1); np.fill_diagonal(Q1, 0.0); np.fill_diagonal(Q1, -Q1.sum(axis=0))
+        Q2 = np.outer(rho, lam2); np.fill_diagonal(Q2, 0.0); np.fill_diagonal(Q2, -Q2.sum(axis=0))
+        P1_0 = expm(Q1 * 2.0) @ rho
+        E_star = float(E[M // 2])
+        G_cyc0 = float(lam2 @ P1_0)
+        split_ub = float(np.sum(P1_0[E < E_star]) + math.exp(-E_star / T2))
+        max_split_excess = max(max_split_excess, G_cyc0 - split_ub)
+        Pc = expm(Q2 * 0.5) @ P1_0
+        tv = 0.5 * float(np.sum(np.abs(Pc - P1_0)))
+        dG1 = abs(float(lam1 @ (Pc - P1_0)))
+        dC1 = abs(float(np.exp(-lam1 * 2.0) @ (Pc - P1_0)))
+        max_lip_excess = max(max_lip_excess, dG1 - tv, dC1 - tv)
+    assert max_split_excess < 1e-12, max_split_excess
+    assert max_lip_excess < 1e-12, max_lip_excess
+
+    # Verify algebraic (not exponential) decay lower bound for gapless exponential rho(dE) = Tg^-1 exp(-E/Tg) dE
+    Tg, t1_fix = 1.0, 2.0
+    E_grid = np.linspace(0.0, 30.0, 30001)
+    dE_grid = E_grid[1] - E_grid[0]
+    w_rho = np.exp(-E_grid / Tg) / Tg
+    h1_lb = np.exp(-t1_fix)  # exact lower bound since lam1(E) <= Gamma_0 = 1
+    for T2_s in (0.2, 0.1, 0.05, 0.02):
+        lhs_alg = float(np.trapezoid(np.exp(-E_grid / T2_s) * h1_lb * w_rho, dx=dE_grid))
+        rhs_alg = h1_lb * T2_s / (T2_s + Tg)
+        assert lhs_alg >= rhs_alg * (1.0 - 1e-3), (T2_s, lhs_alg, rhs_alg)
+
     return {
         "models_checked": n_models,
         "max_dGamma": round(max_dG, 15),
@@ -293,6 +343,9 @@ def check_theorem3() -> dict:
         "min_dC_cyc_minus_fresh": round(min_dC, 15),
         "min_dE_cyc_minus_fresh": round(min_dE, 15),
         "max_TV_minus_bound": round(max_tv_excess, 15),
+        "tail_split_bound_ok": True,
+        "tv_lipschitz_ok": True,
+        "gapless_exp_algebraic_lb_ok": True,
     }
 
 
@@ -344,7 +397,280 @@ def check_theorem4() -> dict:
     }
 
 
-def check_data_audit(data: dict) -> dict:
+def _load_raw_ensembles() -> tuple[dict[str, dict], dict[str, str]]:
+    """Decompress all six lossless original per-replica JSON files and return (parsed, sha256_map)."""
+    parsed = {}
+    shas = {}
+    for lbl, fname in RAW_FILES.items():
+        path = RAW_DIR / fname
+        assert path.exists(), f"Missing raw per-replica file: {path}"
+        raw_bytes = lzma.decompress(path.read_bytes())
+        shas[lbl] = hashlib.sha256(raw_bytes).hexdigest()
+        parsed[lbl] = json.loads(raw_bytes.decode("utf-8"))
+    return parsed, shas
+
+
+def _recompute_ensemble_stats(lbl: str, raw_obj: dict, raw_sha: str) -> dict:
+    """Recompute all summary statistics, outlier counts, paired energy SEs, and bootstrap CIs from raw replicas."""
+    reps = raw_obj["replicas"]
+    n_reps = len(reps)
+    seeds = [r["seed"] for r in reps]
+    assert len(seeds) == len(set(seeds)) == n_reps == 128
+    T_prep = float(reps[0]["T"])
+    T1 = float(reps[0]["T1"])
+    counts = Counter((int(r["N"]), float(r["T2"])) for r in reps)
+    assert set(counts.values()) == {16}
+    assert sorted(set(r["N"] for r in reps)) == [125, 216]
+    T2s = sorted(set(float(r["T2"]) for r in reps))
+    assert T2s == [0.045, 0.055, 0.065, 0.075]
+
+    st_lens = set()
+    nonfinite = 0
+    ts0 = [int(row[1]) for row in reps[0]["protocols"][0] if row[0] == 0]
+    for r in reps:
+        for alg in range(3):
+            for st in range(3):
+                rows = [row for row in r["protocols"][alg] if row[0] == st]
+                st_lens.add(len(rows))
+                ts_r = [int(row[1]) for row in rows]
+                assert ts_r == sorted(ts_r) and len(ts_r) == len(set(ts_r))
+                assert ts_r == ts0
+                for row in rows:
+                    if not all(np.isfinite(row)):
+                        nonfinite += 1
+    assert len(st_lens) == 1
+    ts = ts0
+    tsa = np.array(ts)
+
+    # E_ref distribution and 4-MAD outlier check
+    er = np.array([float(r["E_ref"]) for r in reps])
+    er_125 = np.array([float(r["E_ref"]) for r in reps if r["N"] == 125])
+    er_216 = np.array([float(r["E_ref"]) for r in reps if r["N"] == 216])
+    med = float(np.median(er))
+    mad = float(np.median(np.abs(er - med)))
+    outs_4mad = int(np.sum(np.abs(er - med) > 4.0 * 1.4826 * mad))
+    z = (er - er.mean()) / er.std(ddof=1)
+    skew = float((z**3).mean())
+    kurt_excess = float((z**4).mean() - 3.0)
+
+    i93, i362, i887, i1387 = ts.index(93), ts.index(362), ts.index(887), ts.index(1387)
+    energy_by_T2 = {}
+    for T2 in T2s:
+        sub = [r for r in reps if float(r["T2"]) == T2]
+        def arr(alg, st, col):
+            return np.array([[float(row[col]) for row in r["protocols"][alg] if row[0] == st] for r in sub])
+        def m_se(v):
+            return [float(v.mean()), float(v.std(ddof=1) / np.sqrt(len(v)))]
+        E1c, E2c = arr(0, 1, 3), arr(0, 2, 3)
+        E2i = arr(1, 2, 3)
+        E0f, E1f, E2f = arr(2, 0, 3), arr(2, 1, 3), arr(2, 2, 3)
+        energy_by_T2[f"{T2:.3f}"] = {
+            "E_cyc_st1_end": m_se(E1c[:, -1]),
+            "E_cyc_st2_end": m_se(E2c[:, -1]),
+            "E_iso_st2_end": m_se(E2i[:, -1]),
+            "E_fr_st0_end": m_se(E0f[:, -1]),
+            "E_fr_st2_tail5": m_se(E2f[:, -5:].mean(axis=1)),
+            "dE_cyc_st1_end_m93": m_se(E1c[:, -1] - E1c[:, i93]),
+            "dE_fr_st0_end_m93": m_se(E0f[:, -1] - E0f[:, i93]),
+            "dE_fr_st1_end_m93": m_se(E1f[:, -1] - E1f[:, i93]),
+            "E_cyc_st1_minus_fr_st0": m_se(E1c[:, -1] - E0f[:, -1]),
+            "E_cyc_st2_minus_iso_st2": m_se(E2c[:, -1] - E2i[:, -1]),
+        }
+
+    E_st0_rep = np.array([
+        0.5 * (np.array([float(row[3]) for row in r["protocols"][0] if row[0] == 0]) +
+               np.array([float(row[3]) for row in r["protocols"][1] if row[0] == 0]))
+        for r in reps
+    ])
+    dE_st0_1387 = E_st0_rep[:, -1] - E_st0_rep[:, i1387]
+    d1c_all = np.array([[float(row[3]) for row in r["protocols"][0] if row[0] == 1][-1] -
+                        [float(row[3]) for row in r["protocols"][0] if row[0] == 1][i93] for r in reps])
+    d0f_all = np.array([[float(row[3]) for row in r["protocols"][2] if row[0] == 0][-1] -
+                        [float(row[3]) for row in r["protocols"][2] if row[0] == 0][i93] for r in reps])
+    d1f_all = np.array([[float(row[3]) for row in r["protocols"][2] if row[0] == 1][-1] -
+                        [float(row[3]) for row in r["protocols"][2] if row[0] == 1][i93] for r in reps])
+    e1c_e0f_all = np.array([[float(row[3]) for row in r["protocols"][0] if row[0] == 1][-1] -
+                            [float(row[3]) for row in r["protocols"][2] if row[0] == 0][-1] for r in reps])
+    e2c_e2i_all = np.array([[float(row[3]) for row in r["protocols"][0] if row[0] == 2][-1] -
+                            [float(row[3]) for row in r["protocols"][1] if row[0] == 2][-1] for r in reps])
+
+    def m_se_p(v):
+        return [float(v.mean()), float(v.std(ddof=1) / np.sqrt(len(v)))]
+
+    energy_pooled = {
+        "st0_dE_end_minus_1387": m_se_p(dE_st0_1387),
+        "cyc_st1_dE_end_minus_93": m_se_p(d1c_all),
+        "fr_st0_dE_end_minus_93": m_se_p(d0f_all),
+        "fr_st1_dE_end_minus_93": m_se_p(d1f_all),
+        "diff_dE_cyc_st1_minus_fr_st0": m_se_p(d1c_all - d0f_all),
+        "E_cyc_st1_minus_fr_st0_end": m_se_p(e1c_e0f_all),
+        "E_cyc_st2_minus_iso_st2_end": m_se_p(e2c_e2i_all),
+    }
+
+    # Near-harmonic configurational linear fit E(T) = E_IS_fit + C_V * T
+    E_iso_tail5 = np.array([np.mean([float(row[3]) for row in r["protocols"][1] if row[0] == 2][-5:]) for r in reps])
+    Ts_harm = T2s + [T1]
+    Es_harm = [energy_by_T2[f"{T2:.3f}"]["E_fr_st2_tail5"][0] for T2 in T2s] + [float(E_iso_tail5.mean())]
+    sl_h, ic_h = np.polyfit(Ts_harm, Es_harm, 1)
+    resids_h = [float(e - (sl_h * t + ic_h)) for t, e in zip(Ts_harm, Es_harm)]
+
+    # Mismatch checks at t = 93, 362, 887
+    mismatch = {}
+    for idx_t, tkey in ((i93, "t93"), (i362, "t362"), (i887, "t887")):
+        block = {}
+        for T2 in T2s:
+            sub = [r for r in reps if float(r["T2"]) == T2]
+            def vals(alg, st, col):
+                return np.array([float([row[col] for row in r["protocols"][alg] if row[0] == st][idx_t]) for r in sub])
+            f7_2c, f7_2i = vals(0, 2, 4), vals(1, 2, 4)
+            f7_1c, f7_0f = vals(0, 1, 4), vals(2, 0, 4)
+            block[f"{T2:.3f}"] = {
+                "Fs7_st2c_mean": float(f7_2c.mean()),
+                "Fs7_st2i_mean": float(f7_2i.mean()),
+                "Fs7_st2_diff_m_se": m_se_p(f7_2c - f7_2i),
+                "Fs7_st1c_mean": float(f7_1c.mean()),
+                "Fs7_st0f_mean": float(f7_0f.mean()),
+                "Fs7_st1_vs_fr_diff_m_se": m_se_p(f7_1c - f7_0f),
+            }
+        mismatch[tkey] = {"t": int(ts[idx_t]), "by_T2": block}
+
+    # Stage 0 pooled (alg=0,1) Fs7, Fs14 curves and single-replica end stats
+    r7, r14 = {}, {}
+    st0_by_N = {}
+    for N in (125, 216):
+        sub = [r for r in reps if r["N"] == N]
+        rep_f7 = np.array([
+            0.5 * (np.array([float(row[4]) for row in r["protocols"][0] if row[0] == 0]) +
+                   np.array([float(row[4]) for row in r["protocols"][1] if row[0] == 0]))
+            for r in sub
+        ])
+        rep_f14 = np.array([
+            0.5 * (np.array([float(row[5]) for row in r["protocols"][0] if row[0] == 0]) +
+                   np.array([float(row[5]) for row in r["protocols"][1] if row[0] == 0]))
+            for r in sub
+        ])
+        r7[N], r14[N] = rep_f7, rep_f14
+        raw_end_alg1 = np.array([float([row[4] for row in r["protocols"][1] if row[0] == 0][-1]) for r in sub])
+        st0_by_N[str(N)] = {
+            "Fs7_mean": rep_f7.mean(axis=0),
+            "Fs14_mean": rep_f14.mean(axis=0),
+            "alg1_st0_end_Fs7_stats": {
+                "mean": float(raw_end_alg1.mean()),
+                "se": float(raw_end_alg1.std(ddof=1) / np.sqrt(len(sub))),
+                "min": float(raw_end_alg1.min()),
+                "max": float(raw_end_alg1.max()),
+                "n_neg": int(np.sum(raw_end_alg1 < 0)),
+            },
+        }
+
+    # Bootstrap CIs for ALL SIX ensembles (using t_end if < 26000)
+    t_hi_N = min(26000, int(ts[-1]))
+    m7 = (tsa >= 2000) & (tsa <= t_hi_N)
+    m14 = (tsa >= 500) & (tsa <= 5500)
+    a1 = float(np.polyfit(tsa[m7], -np.log(r7[125].mean(axis=0)[m7]), 1)[0])
+    a2 = float(np.polyfit(tsa[m7], -np.log(r7[216].mean(axis=0)[m7]), 1)[0])
+    k1 = float(np.polyfit(tsa[m14], -np.log(r14[125].mean(axis=0)[m14]), 1)[0] / np.polyfit(tsa[m14], -np.log(r7[125].mean(axis=0)[m14]), 1)[0])
+    k2 = float(np.polyfit(tsa[m14], -np.log(r14[216].mean(axis=0)[m14]), 1)[0] / np.polyfit(tsa[m14], -np.log(r7[216].mean(axis=0)[m14]), 1)[0])
+    rng_b = np.random.default_rng(20261220 + int(round(T_prep * 1000)))
+    rn, rk1, rk2 = [], [], []
+    for _ in range(2000):
+        i1 = rng_b.integers(0, 64, 64)
+        i2 = rng_b.integers(0, 64, 64)
+        m1, m2 = r7[125][i1].mean(axis=0), r7[216][i2].mean(axis=0)
+        if np.all(m1[m7] > 0.02) and np.all(m2[m7] > 0.02):
+            rn.append(float(np.polyfit(tsa[m7], -np.log(m1[m7]), 1)[0] / np.polyfit(tsa[m7], -np.log(m2[m7]), 1)[0]))
+        b1_7, b1_14 = r7[125][i1].mean(axis=0), r14[125][i1].mean(axis=0)
+        b2_7, b2_14 = r7[216][i2].mean(axis=0), r14[216][i2].mean(axis=0)
+        if np.all(b1_14[m14] > 0.01) and np.all(b2_14[m14] > 0.01):
+            rk1.append(float(np.polyfit(tsa[m14], -np.log(b1_14[m14]), 1)[0] / np.polyfit(tsa[m14], -np.log(b1_7[m14]), 1)[0]))
+            rk2.append(float(np.polyfit(tsa[m14], -np.log(b2_14[m14]), 1)[0] / np.polyfit(tsa[m14], -np.log(b2_7[m14]), 1)[0]))
+    boot_com = {
+        "t_window_N": [2000, t_hi_N],
+        "t_window_k": [500, 5500],
+        "n_boot_valid_N": len(rn),
+        "n_boot_valid_k": len(rk1),
+        "s125": a1,
+        "s216": a2,
+        "N_DCM_eff_125": 125.0 * a1 / 49.0,
+        "N_DCM_eff_216": 216.0 * a2 / 49.0,
+        "ratio_s125_s216": a1 / a2,
+        "ratio_s125_s216_ci95": [float(np.percentile(rn, 2.5)), float(np.percentile(rn, 97.5))],
+        "sl14_over_sl7_125": k1,
+        "sl14_over_sl7_125_ci95": [float(np.percentile(rk1, 2.5)), float(np.percentile(rk1, 97.5))],
+        "sl14_over_sl7_216": k2,
+        "sl14_over_sl7_216_ci95": [float(np.percentile(rk2, 2.5)), float(np.percentile(rk2, 97.5))],
+    }
+
+    # com_by_T2 for extended runs (alg=2 stages 0,1,2 averaged)
+    com_by_T2 = None
+    if ts[-1] > 100000:
+        com_by_T2 = {}
+        for T2 in T2s:
+            row_t = {}
+            for N in (125, 216):
+                sub = [r for r in reps if r["N"] == N and float(r["T2"]) == T2]
+                curves = np.array([
+                    np.mean([[float(row[4]) for row in r["protocols"][2] if row[0] == st] for st in (0, 1, 2)], axis=0)
+                    for r in sub
+                ])
+                mf = curves.mean(axis=0)
+                assert np.all(mf[m7] > 0.05)
+                row_t[f"N{N}_slope"] = float(np.polyfit(tsa[m7], -np.log(mf[m7]), 1)[0])
+            row_t["ratio_s125_s216"] = row_t["N125_slope"] / row_t["N216_slope"]
+            com_by_T2[f"{T2:.3f}"] = row_t
+
+    # Jensen checks on pooled stage-0 means
+    jensen_rows = []
+    for N in (125, 216):
+        f7m, f14m = st0_by_N[str(N)]["Fs7_mean"], st0_by_N[str(N)]["Fs14_mean"]
+        for it, tv in enumerate(ts):
+            if tv in (93, 289, 887, 2711, 8278, 16171):
+                jensen_rows.append({"N": N, "t": tv, "Fs14": float(f14m[it]), "Fs7_pow4_minus_Fs14": float(f7m[it] ** 4 - f14m[it])})
+
+    # Stage-1 32-replica SE check for ext_prep0
+    st1_se_by_t = {}
+    if lbl == "ext_prep0":
+        for tv in (93, 887, 2711, 8278, 25268):
+            it = ts.index(tv)
+            ses = []
+            for T2 in T2s:
+                vals = np.array([float([row[4] for row in r["protocols"][0] if row[0] == 1][it]) for r in reps if float(r["T2"]) == T2])
+                ses.append(round(float(vals.std(ddof=1) / np.sqrt(len(vals))), 4))
+            st1_se_by_t[str(tv)] = ses
+
+    return {
+        "label": lbl,
+        "raw_sha256": raw_sha,
+        "n_replicas": n_reps,
+        "unique_seeds": len(set(seeds)),
+        "T_prep": T_prep,
+        "nonfinite_count": nonfinite,
+        "E_ref_stats": {
+            "mean": float(er.mean()),
+            "se": float(er.std(ddof=1) / np.sqrt(n_reps)),
+            "median": med,
+            "mad": mad,
+            "skew": skew,
+            "kurt_excess": kurt_excess,
+            "outliers_4mad": outs_4mad,
+        },
+        "energy_pooled": energy_pooled,
+        "energy_by_T2": energy_by_T2,
+        "harmonic_fit": {
+            "C_V": float(sl_h),
+            "E_IS": float(ic_h),
+            "max_abs_resid": max(abs(x) for x in resids_h),
+        },
+        "mismatch_checks": mismatch,
+        "st0_by_N": st0_by_N,
+        "boot_com": boot_com,
+        "com_by_T2": com_by_T2,
+        "jensen_checks": jensen_rows,
+        "st1_se_by_t": st1_se_by_t,
+    }
+
+
+def check_data_audit(data: dict, raw_ensembles: dict[str, dict] | None = None, raw_shas: dict[str, str] | None = None) -> dict:
     ds_map = {d["label"]: d for d in data["datasets"]}
     expected_labels = ["orig_prep0", "orig_prep1", "orig_prep2", "orig_prep3", "ext_prep0", "ext_prep1"]
     assert list(ds_map.keys()) == expected_labels
@@ -357,7 +683,87 @@ def check_data_audit(data: dict) -> dict:
         total_traj += d["n_replicas"]
     assert total_traj == 768
 
-    # Extension identity checks
+    # Direct recomputation from lossless raw per-replica JSON time series
+    recomp = {}
+    if raw_ensembles is not None and raw_shas is not None:
+        for lbl in expected_labels:
+            assert raw_shas[lbl] == ds_map[lbl]["raw_sha256"], f"raw SHA-256 mismatch for {lbl}"
+            rec = _recompute_ensemble_stats(lbl, raw_ensembles[lbl], raw_shas[lbl])
+            recomp[lbl] = rec
+            d = ds_map[lbl]
+            # Cross-check E_ref stats and outlier counts
+            for k in ("mean", "se", "median", "mad", "skew", "kurt_excess"):
+                assert abs(rec["E_ref_stats"][k] - d["E_ref_stats"][k]) < 1e-6, (lbl, k)
+            assert rec["E_ref_stats"]["outliers_4mad"] == d["E_ref_stats"]["outliers_4mad"] == 0
+            # Cross-check paired energy uncertainties (pooled and per-T2)
+            for k, pair in rec["energy_pooled"].items():
+                for j in (0, 1):
+                    assert abs(pair[j] - d["energy_pooled"][k][j]) < 1e-7, (lbl, k, j)
+            for t2, block in rec["energy_by_T2"].items():
+                for k, pair in block.items():
+                    for j in (0, 1):
+                        assert abs(pair[j] - d["energy_by_T2"][t2][k][j]) < 1e-7, (lbl, t2, k, j)
+            # Cross-check harmonic fits
+            for k in ("C_V", "E_IS", "max_abs_resid"):
+                assert abs(rec["harmonic_fit"][k] - d["harmonic_fit"][k]) < 1e-6, (lbl, k)
+            # Cross-check t=93 mismatch checks (paired diff mean and SE)
+            for tkey in ("t93", "t362", "t887"):
+                for t2, block in rec["mismatch_checks"][tkey]["by_T2"].items():
+                    db = d["mismatch_checks"][tkey]["by_T2"][t2]
+                    for k in ("Fs7_st2c_mean", "Fs7_st2i_mean", "Fs7_st1c_mean", "Fs7_st0f_mean"):
+                        assert abs(block[k] - db[k]) < 1e-7, (lbl, tkey, t2, k)
+                    for k in ("Fs7_st2_diff_m_se", "Fs7_st1_vs_fr_diff_m_se"):
+                        for j in (0, 1):
+                            assert abs(block[k][j] - db[k][j]) < 1e-7, (lbl, tkey, t2, k, j)
+            # Cross-check stage-0 means and single-replica end stats
+            for N in ("125", "216"):
+                assert np.allclose(rec["st0_by_N"][N]["Fs7_mean"], d["st0_by_N"][N]["Fs7_mean"], atol=1e-7)
+                assert np.allclose(rec["st0_by_N"][N]["Fs14_mean"], d["st0_by_N"][N]["Fs14_mean"], atol=1e-7)
+                st_r = rec["st0_by_N"][N]["alg1_st0_end_Fs7_stats"]
+                st_d = d["st0_by_N"][N]["alg1_st0_end_Fs7_stats"]
+                assert st_r["n_neg"] == st_d["n_neg"]
+                assert abs(st_r["min"] - st_d["min"]) < 1e-7 and abs(st_r["max"] - st_d["max"]) < 1e-7
+            # Cross-check Jensen rows
+            for rr, dr in zip(rec["jensen_checks"], d["jensen_checks"]):
+                assert rr["N"] == dr["N"] and rr["t"] == dr["t"]
+                assert abs(rr["Fs7_pow4_minus_Fs14"] - dr["Fs7_pow4_minus_Fs14"]) < 1e-6
+                if rr["Fs14"] >= 0.08:
+                    assert rr["Fs7_pow4_minus_Fs14"] < 0.0
+            # Cross-check bootstrap CIs & com_by_T2 for extended runs
+            if d["bootstrap_com"] is not None:
+                br, bd = rec["boot_com"], d["bootstrap_com"]
+                assert abs(br["s125"] - bd["s125"]) < 1e-9 and abs(br["s216"] - bd["s216"]) < 1e-9
+                assert abs(br["ratio_s125_s216"] - bd["ratio_s125_s216"]) < 1e-5
+                assert abs(br["sl14_over_sl7_125"] - bd["sl14_over_sl7_125"]) < 1e-5
+                assert abs(br["sl14_over_sl7_216"] - bd["sl14_over_sl7_216"]) < 1e-5
+                for ck in ("ratio_s125_s216_ci95", "sl14_over_sl7_125_ci95", "sl14_over_sl7_216_ci95"):
+                    for j in (0, 1):
+                        assert abs(br[ck][j] - bd[ck][j]) < 1e-5, (lbl, ck, j, br[ck], bd[ck])
+                for t2, row_r in rec["com_by_T2"].items():
+                    assert abs(row_r["ratio_s125_s216"] - d["com_by_T2"][t2]["ratio_s125_s216"]) < 1e-5
+
+        # Recompute orig/ext overlap checks directly from raw replicas
+        for chk in data["orig_ext_extension_checks"]:
+            sh = chk["prep_index"]
+            d0 = raw_ensembles[f"orig_prep{sh}"]
+            d1 = raw_ensembles[f"ext_prep{sh}"]
+            same_meta = all(
+                r0["seed"] == r1["seed"] and r0["N"] == r1["N"] and r0["T2"] == r1["T2"] and r0["E_ref"] == r1["E_ref"]
+                for r0, r1 in zip(d0["replicas"], d1["replicas"])
+            )
+            diffs = [0.0, 0.0, 0.0]
+            for r0, r1 in zip(d0["replicas"], d1["replicas"]):
+                for alg in range(3):
+                    p0 = [row for row in r0["protocols"][alg] if row[0] == 0]
+                    p1 = [row for row in r1["protocols"][alg] if row[0] == 0]
+                    for a, b in zip(p0, p1[:len(p0)]):
+                        diffs[alg] = max(diffs[alg], max(abs(x - y) for x, y in zip(a, b)))
+            assert same_meta == chk["same_seed_N_T2_Eref"] is True
+            assert abs(diffs[0] - chk["max_diff_alg0_st0"]) < 1e-15
+            assert abs(diffs[1] - chk["max_diff_alg1_st0"]) < 1e-7
+            assert abs(diffs[2] - chk["max_diff_alg2_st0"]) < 1e-7
+
+    # Extension identity checks on summary archive
     for chk in data["orig_ext_extension_checks"]:
         assert chk["same_seed_N_T2_Eref"] is True
         assert chk["max_diff_alg0_st0"] <= 1.1e-12
@@ -415,12 +821,12 @@ def check_data_audit(data: dict) -> dict:
     assert r125["Fs7_raw"] < 0 and r125["Fs7_rel"] > 0.84
     assert r216["Fs7_raw"] < 0 and r216["Fs7_rel"] > 0.83
 
-    # Check harmonic fits in ext_prep0,1 vs cumulative aging in orig_prep2,3
+    # Check near-harmonic fits in ext_prep0,1 vs cumulative energy aging in orig_prep2,3
     assert 1.42 < ds_map["ext_prep0"]["harmonic_fit"]["C_V"] < 1.46
     assert 1.42 < ds_map["ext_prep1"]["harmonic_fit"]["C_V"] < 1.46
     assert ds_map["ext_prep0"]["harmonic_fit"]["max_abs_resid"] < 0.002
     assert ds_map["ext_prep1"]["harmonic_fit"]["max_abs_resid"] < 0.002
-    # orig_prep3 cumulative aging z-score > 10
+    # orig_prep3 cumulative energy aging z-score > 10
     diff3_m, diff3_se = ds_map["orig_prep3"]["energy_pooled"]["diff_dE_cyc_st1_minus_fr_st0"]
     assert diff3_m / diff3_se > 10.0
 
@@ -435,8 +841,9 @@ def check_data_audit(data: dict) -> dict:
             bl = ds_map[lbl]["mismatch_checks"]["t93"]["by_T2"][t2]
             assert bl["Fs7_st2c_mean"] > bl["Fs7_st2i_mean"]
 
-    return {
+    out = {
         "total_trajectories": total_traj,
+        "raw_recomputed_ensembles": len(recomp),
         "mean_com_ratio_8_T2": round(mean_ratio_8, 4),
         "diag_com_frac_N125": round(f125, 4),
         "diag_com_frac_N216": round(f216, 4),
@@ -446,6 +853,19 @@ def check_data_audit(data: dict) -> dict:
         "ext_prep0_k14_k7_N216": ds_map["ext_prep0"]["bootstrap_com"]["sl14_over_sl7_216"],
         "ext_prep1_k14_k7_N216": ds_map["ext_prep1"]["bootstrap_com"]["sl14_over_sl7_216"],
     }
+    if recomp:
+        out["all6_boot_s125_s216"] = {
+            lbl: [round(recomp[lbl]["boot_com"]["ratio_s125_s216"], 3),
+                  [round(x, 3) for x in recomp[lbl]["boot_com"]["ratio_s125_s216_ci95"]]]
+            for lbl in expected_labels
+        }
+        out["all6_boot_k14_k7_N216"] = {
+            lbl: [round(recomp[lbl]["boot_com"]["sl14_over_sl7_216"], 3),
+                  [round(x, 3) for x in recomp[lbl]["boot_com"]["sl14_over_sl7_216_ci95"]]]
+            for lbl in expected_labels
+        }
+        out["ext_prep0_st1_se_Fs7"] = recomp["ext_prep0"]["st1_se_by_t"]
+    return out
 
 
 def check_hygiene() -> dict:
@@ -459,7 +879,8 @@ def check_hygiene() -> dict:
         ("node_name", re.compile(r"\bnid\d{4,}\b", re.I)),
     ]
     checked_files = []
-    for name in ("README.md", "proof.md", "verify.py", "verify.sh", "log.md", "candidate.json"):
+    for name in ("README.md", "proof.md", "verify.py", "verify.sh", "log.md", "candidate.json",
+                 "sim/README.md", "sim/solve.cpp", "sim/diag_com.cpp"):
         p = HERE / name
         if not p.exists():
             continue
@@ -474,13 +895,19 @@ def check_hygiene() -> dict:
     for pat_name, pat in patterns:
         m = pat.search(raw_gz)
         assert m is None, f"Forbidden pattern {pat_name} matched {m.group(0)!r} in audited_data.json.gz"
+    for lbl, fname in RAW_FILES.items():
+        txt = lzma.decompress((RAW_DIR / fname).read_bytes()).decode("utf-8")
+        for pat_name, pat in patterns:
+            m = pat.search(txt)
+            assert m is None, f"Forbidden pattern {pat_name} matched {m.group(0)!r} in data/raw/{fname}"
+        checked_files.append(f"data/raw/{fname}")
     return {
         "files_checked": checked_files + ["audited_data.json.gz"],
         "data_gz_sha256": hashlib.sha256(DATA_PATH.read_bytes()).hexdigest(),
     }
 
 
-def run_tamper_tests(data: dict) -> int:
+def run_tamper_tests(data: dict, raw_ensembles: dict[str, dict], raw_shas: dict[str, str]) -> int:
     passed = 0
     # 1. Flip a raw_sha256 length
     bad1 = copy.deepcopy(data)
@@ -536,14 +963,24 @@ def run_tamper_tests(data: dict) -> int:
         passed += 1
     else:
         raise AssertionError("Tamper 6 not caught")
+    # 7. Corrupt raw per-replica SHA-256 hash
+    bad_shas = dict(raw_shas)
+    bad_shas["orig_prep3"] = "0" * 64
+    try:
+        check_data_audit(data, raw_ensembles, bad_shas)
+    except AssertionError:
+        passed += 1
+    else:
+        raise AssertionError("Tamper 7 not caught")
     return passed
 
 
 def main() -> int:
     data = json.loads(gzip.decompress(DATA_PATH.read_bytes()).decode("utf-8"))
+    raw_ensembles, raw_shas = _load_raw_ensembles()
     if "--tamper-test" in sys.argv:
-        n_pass = run_tamper_tests(data)
-        print(f"TAMPER_TESTS_PASSED {n_pass}/6")
+        n_pass = run_tamper_tests(data, raw_ensembles, raw_shas)
+        print(f"TAMPER_TESTS_PASSED {n_pass}/7")
         return 0
 
     m = check_model_regularity(data)
@@ -551,14 +988,16 @@ def main() -> int:
     t2 = check_theorem2()
     t3 = check_theorem3()
     t4 = check_theorem4()
-    da = check_data_audit(data)
+    da = check_data_audit(data, raw_ensembles, raw_shas)
     hy = check_hygiene()
 
-    # Deterministic check of candidate.json hash field if present
+    # Deterministic check of candidate.json hash fields if present
     cand_path = HERE / "candidate.json"
     if cand_path.exists():
         cand = json.loads(cand_path.read_text(encoding="utf-8"))
         assert cand["verification"]["data_gz_sha256"] == hy["data_gz_sha256"], "candidate.json data_gz_sha256 mismatch"
+        if "raw_files_sha256" in cand["verification"]:
+            assert cand["verification"]["raw_files_sha256"] == raw_shas, "candidate.json raw_files_sha256 mismatch"
 
     print("MODEL_REGULARITY:", json.dumps(m, sort_keys=True))
     print("THEOREM_1:", json.dumps(t1, sort_keys=True))
@@ -573,6 +1012,7 @@ def main() -> int:
         "status": "PASS",
         "theorems_verified": 4,
         "trajectories_audited": da["total_trajectories"],
+        "raw_ensembles_recomputed": da["raw_recomputed_ensembles"],
         "trap_models_tested": t3["models_checked"],
         "data_gz_sha256": hy["data_gz_sha256"],
     }
